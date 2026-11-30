@@ -57,7 +57,10 @@ void main() {
       final pick = i == 0
           ? question.choices.firstWhere((c) => c != question.answer)
           : question.answer;
-      await tester.tap(find.text(pick));
+      // The choice button, not the romaji: ペン is read "pen" and means "pen".
+      await tester.tap(
+        find.descendant(of: find.byType(InkWell), matching: find.text(pick)),
+      );
       await tester.pumpAndSettle();
       if (i == 0) {
         expect(

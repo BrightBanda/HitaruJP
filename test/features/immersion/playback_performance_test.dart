@@ -129,10 +129,22 @@ void main() {
     expect(lines, [0, 1], reason: 'twenty reports, two line changes');
   });
 
-  test('a position between lines has no current line', () {
+  test('the current line is the last one to have started', () {
     expect(currentSentenceIndex(sentences, 1), 0);
     expect(currentSentenceIndex(sentences, 3), 1);
+    // After the last line ends there is none.
     expect(currentSentenceIndex(sentences, 9), -1);
+  });
+
+  test('a pause between lines keeps the previous line highlighted', () {
+    const gappy = [
+      TranscriptSentence(index: 0, text: 'はい', startSeconds: 2, endSeconds: 4),
+      TranscriptSentence(index: 1, text: 'そう', startSeconds: 8, endSeconds: 10),
+    ];
+    expect(currentSentenceIndex(gappy, 0), -1, reason: 'before the first');
+    expect(currentSentenceIndex(gappy, 5), 0, reason: 'in the pause');
+    expect(currentSentenceIndex(gappy, 8), 1);
+    expect(currentSentenceIndex(gappy, 11), -1, reason: 'after the last');
   });
 
   testWidgets('tap recognizers survive a rebuild with the same words', (

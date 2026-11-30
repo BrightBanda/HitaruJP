@@ -93,6 +93,13 @@ class PlayerHost extends Notifier<PlayerHostState> {
   DateTime _lastPositionAt = DateTime.now();
   bool _polling = false;
 
+  /// Where the last [seekTo] went, and when. For a moment afterwards the
+  /// player can still report where it was; those reports are dropped so the
+  /// transcript does not jump back.
+  Duration? _seekTarget;
+  DateTime _seekAt = DateTime(0);
+  static const _seekSettle = Duration(milliseconds: 1500);
+
   /// Mirrors [PlayerHostState.floating] for [_disposeController], which may
   /// run while the provider is being disposed and cannot read its state.
   bool _floating = false;
@@ -186,6 +193,7 @@ class PlayerHost extends Notifier<PlayerHostState> {
     _lastPositionAt = DateTime.now();
     _positionSubscription = controller.videoStateStream.listen((video) {
       _lastPositionAt = DateTime.now();
+      if (_isStale(video.position)) return;
       _reportPosition(contentId, video.position);
     });
     // The page's own position updates sometimes stall (a throttled WebView)
@@ -273,16 +281,52 @@ class PlayerHost extends Notifier<PlayerHostState> {
       final seconds = await controller.currentTime.timeout(
         const Duration(seconds: 1),
       );
-      if (ref.mounted && identical(controller, _controller)) {
-        _reportPosition(
-          contentId,
-          Duration(milliseconds: (seconds * 1000).round()),
-        );
+      final position = Duration(milliseconds: (seconds * 1000).round());
+      if (ref.mounted &&
+          identical(controller, _controller) &&
+          !_isStale(position)) {
+        _reportPosition(contentId, position);
       }
     } catch (_) {
       // The bridge did not answer; the next tick tries again.
     } finally {
       _polling = false;
+    }
+  }
+
+  /// A report from before the last seek, arriving just after it.
+  bool _isStale(Duration position) {
+    final target = _seekTarget;
+    if (target == null) return false;
+    if (DateTime.now().difference(_seekAt) > _seekSettle) {
+      _seekTarget = null;
+      return false;
+    }
+    return (position - target).abs() > const Duration(seconds: 2);
+  }
+
+  /// Jumps to [position]: the transcript and seek bar move at once, YouTube
+  /// fetches that part even when it is not buffered yet, and a video that was
+  /// playing carries on playing.
+  ///
+  /// Seeking without fetching ahead (YouTube's default) stalls at any point
+  /// past what is buffered: the video looks paused and will not play on,
+  /// which froze the transcript.
+  Future<void> seekTo(Duration position) async {
+    final controller = _controller;
+    final contentId = _contentId;
+    if (controller == null || contentId == null || state.floating) return;
+    final wasPlaying = state.playing;
+    _seekTarget = position;
+    _seekAt = DateTime.now();
+    _lastPositionAt = _seekAt;
+    _reportPosition(contentId, position);
+    await controller.seekTo(
+      seconds: position.inMilliseconds / 1000,
+      allowSeekAhead: true,
+    );
+    if (wasPlaying && ref.mounted && identical(controller, _controller)) {
+      await controller.playVideo();
     }
   }
 

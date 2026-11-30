@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ingrain/core/utils/duration_format.dart';
 import 'package:ingrain/features/content/domain/transcript_sentence.dart';
 import 'package:ingrain/features/content/presentation/viewmodel/content_view_model.dart';
+import 'package:ingrain/features/content/presentation/player_host/player_host.dart';
 import 'package:ingrain/features/content/presentation/view/player/immersion_player_view.dart';
 import 'package:ingrain/features/immersion/presentation/viewmodel/immersion_session_view_model.dart';
 import 'package:ingrain/features/sentence_mining/presentation/view/sentence_save_sheet.dart';
@@ -19,12 +20,22 @@ import 'package:ingrain/features/vocabulary/presentation/view/vocabulary_save_sh
 import 'package:ingrain/features/vocabulary/presentation/viewmodel/vocabulary_view_model.dart';
 import 'package:ingrain/features/vocabulary/presentation/widgets/tappable_transcript_text.dart';
 
-/// The line playing at [second], or -1 between lines.
-int currentSentenceIndex(List<TranscriptSentence> sentences, int second) =>
-    sentences.indexWhere(
-      (sentence) =>
-          second >= sentence.startSeconds && second < sentence.endSeconds,
-    );
+/// The line playing at [second]: the last one to have started, kept through
+/// the pause before the next, so the highlight never blinks out between
+/// lines. -1 before the first line, and once the last one has ended.
+int currentSentenceIndex(List<TranscriptSentence> sentences, int second) {
+  var current = -1;
+  for (var i = 0; i < sentences.length; i++) {
+    if (sentences[i].startSeconds > second) break;
+    current = i;
+  }
+  if (current == sentences.length - 1 &&
+      current >= 0 &&
+      second >= sentences[current].endSeconds) {
+    return -1;
+  }
+  return current;
+}
 
 /// The transcript line playing now, or -1.
 ///
@@ -142,19 +153,64 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
       return;
     }
 
-    // Far off screen, so not built yet: jump near it, then centre it exactly
-    // once it exists.
-    final estimate = (currentIndex * _estimatedLineHeight).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
+    // Far off screen, so not built yet: jump near it, then centre it once
+    // it exists.
+    _jumpTowards(currentIndex, attemptsLeft: 6);
+  }
+
+  /// Jumps to where line [index] should be, measured from the lines built
+  /// around the current spot, and repeats (a frame later, with better
+  /// measurements) until the line is built and can be centred. Lines that
+  /// wrap are taller than any fixed guess, so one estimated jump alone could
+  /// land well short of it.
+  void _jumpTowards(int index, {required int attemptsLeft}) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final built = _lineKeys[index]?.currentContext;
+    if (built != null) {
+      Scrollable.ensureVisible(built, alignment: 0.5);
+      return;
+    }
+    if (attemptsLeft == 0) return;
+
+    final position = _scrollController.position;
+    final (nearestIndex, nearestOffset, lineHeight) = _measureBuiltLines(
+      position.pixels,
     );
-    _scrollController.jumpTo(estimate);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final built = _lineKeys[currentIndex]?.currentContext;
-      if (built != null && mounted) {
-        Scrollable.ensureVisible(built, alignment: 0.5);
+    final double target = nearestIndex == null
+        ? index * lineHeight
+        : nearestOffset! + (index - nearestIndex) * lineHeight;
+    _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _jumpTowards(index, attemptsLeft: attemptsLeft - 1),
+    );
+  }
+
+  /// The built line closest to [pixels], its scroll offset, and the average
+  /// height of the built lines (or the estimate when none are measurable).
+  (int?, double?, double) _measureBuiltLines(double pixels) {
+    int? nearest;
+    double? nearestOffset;
+    var heights = 0.0;
+    var count = 0;
+    for (final MapEntry(key: index, value: key) in _lineKeys.entries) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final offset = RenderAbstractViewport.of(box)
+          .getOffsetToReveal(box, 0)
+          .offset;
+      heights += box.size.height + TranscriptView._lineGap;
+      count++;
+      if (nearestOffset == null ||
+          (offset - pixels).abs() < (nearestOffset - pixels).abs()) {
+        nearest = index;
+        nearestOffset = offset;
       }
-    });
+    }
+    return (
+      nearest,
+      nearestOffset,
+      count == 0 ? _estimatedLineHeight : heights / count,
+    );
   }
 
   /// Where the playing line is relative to what is on screen: null when it
@@ -271,10 +327,13 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
                           ? () {
                               // Playing from here: follow it again.
                               _following = true;
+                              _lastScrolledIndex = null;
                               _updateJumpButton();
-                              controller.seekTo(
-                                seconds: sentence.startSeconds.toDouble(),
-                              );
+                              ref
+                                  .read(playerHostProvider.notifier)
+                                  .seekTo(
+                                    Duration(seconds: sentence.startSeconds),
+                                  );
                             }
                           : null,
                       child: Container(
@@ -420,8 +479,9 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
         alreadySaved: alreadySaved,
         onJumpToTimestamp: controller == null
             ? null
-            : () =>
-                  controller.seekTo(seconds: sentence.startSeconds.toDouble()),
+            : () => ref
+                  .read(playerHostProvider.notifier)
+                  .seekTo(Duration(seconds: sentence.startSeconds)),
         onSave: () => Navigator.of(sheetContext).pop(true),
       ),
     );
