@@ -491,8 +491,10 @@ class PlayerHost extends Notifier<PlayerHostState> {
       );
       position = Duration(milliseconds: (seconds * 1000).round());
     } catch (_) {
+      if (!ref.mounted) return FloatResult.unavailable;
       position = ref.read(playbackPositionProvider);
     }
+    if (!ref.mounted) return FloatResult.unavailable;
     final shown = await VideoOverlay.instance.show(
       videoId: videoId,
       position: position,

@@ -131,10 +131,13 @@ class _ContentHistoryViewState extends ConsumerState<ContentHistoryView> {
           icon: const Icon(Icons.edit_outlined),
           tooltip: 'Rename',
           onPressed: selected.length == 1
-              ? () => _rename(
-                  context,
-                  entries.firstWhere((entry) => entry.id == selected.single),
-                )
+              ? () {
+                  // The entry may have been deleted meanwhile (another device).
+                  final entry = entries
+                      .where((entry) => entry.id == selected.single)
+                      .firstOrNull;
+                  if (entry != null) _rename(context, entry);
+                }
               : null,
         ),
         IconButton(

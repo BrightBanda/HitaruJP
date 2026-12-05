@@ -146,9 +146,18 @@ class MainActivity : FlutterActivity() {
 
     private fun startFloating(videoId: String, position: Double, title: String?) {
         // The floating window replaces picture-in-picture while it is up.
+        val hadAutoEnter = autoEnter
         autoEnter = false
         updateAutoEnter()
-        VideoOverlayService.show(this, videoId, position, title)
+        try {
+            VideoOverlayService.show(this, videoId, position, title)
+        } catch (error: Exception) {
+            // The system refused the foreground service (for example, the app
+            // was no longer in front). Keep playing in the app instead.
+            autoEnter = hadAutoEnter
+            updateAutoEnter()
+            return
+        }
         // Off to the home screen, leaving the video floating.
         moveTaskToBack(true)
     }

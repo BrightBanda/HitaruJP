@@ -28,7 +28,9 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -116,16 +118,25 @@ class VideoOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Started with startForegroundService, so Android kills the whole app
+        // unless startForeground runs, even when the service is about to stop
+        // straight away. Go foreground first, then decide.
+        if (intent?.action == ACTION_SHOW) title = intent.getStringExtra(EXTRA_TITLE)
+        val foreground = runCatching { startInForeground() }.isSuccess
         when (intent?.action) {
             ACTION_SHOW -> {
                 val id = intent.getStringExtra(EXTRA_VIDEO_ID)
-                if (id == null || !VIDEO_ID.matches(id)) {
-                    stopSelf()
+                if (!foreground || id == null || !VIDEO_ID.matches(id)) {
+                    finish(expanded = false, openApp = !foreground)
                     return START_NOT_STICKY
                 }
-                title = intent.getStringExtra(EXTRA_TITLE)
-                startInForeground()
-                load(id, intent.getDoubleExtra(EXTRA_POSITION, 0.0))
+                try {
+                    load(id, intent.getDoubleExtra(EXTRA_POSITION, 0.0))
+                } catch (error: Exception) {
+                    // No WebView, or the overlay permission was just revoked:
+                    // give the video back to the app instead of crashing.
+                    finish(expanded = false, openApp = true)
+                }
             }
             ACTION_CLOSE -> finish(expanded = false)
             else -> stopSelf()
@@ -257,6 +268,18 @@ class VideoOverlayService : Service() {
             settings.mediaPlaybackRequiresUserGesture = false
             setBackgroundColor(Color.BLACK)
             webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                // A crashed or reclaimed renderer would otherwise take the
+                // whole app with it. Close the window and return to the app.
+                @android.annotation.TargetApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?,
+                ): Boolean {
+                    main.post { finish(expanded = false, openApp = true) }
+                    return true
+                }
+            }
             addJavascriptInterface(Bridge(), "HitaruOverlay")
         }
         frame.addView(web, matchParent())

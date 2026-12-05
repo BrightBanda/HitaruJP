@@ -79,11 +79,13 @@ Future<void> createDeck(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (_) => const _NewDeckDialog(),
   );
-  if (result == null) return;
-  await ref
+  if (result == null || !context.mounted) return;
+  // Held before the await: the screen may be gone when the write finishes.
+  final container = ref.container;
+  await container
       .read(deckRepositoryProvider)
       .createDeck(result.$1, description: result.$2);
-  ref.invalidate(deckSummariesProvider);
+  container.invalidate(deckSummariesProvider);
 }
 
 class _DueBanner extends StatelessWidget {

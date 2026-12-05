@@ -52,7 +52,7 @@ class SrsSettingsView extends ConsumerWidget {
         ],
       ),
     );
-    if (confirmed == true) {
+    if (confirmed == true && context.mounted) {
       await ref.read(srsSettingsProvider.notifier).resetToDefaults();
     }
   }
