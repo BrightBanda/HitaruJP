@@ -394,7 +394,7 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.bookmark_add_outlined),
+                              icon: const Icon(Icons.add_card_outlined),
                               color: AppColors.primaryMain,
                               iconSize: 18,
                               padding: EdgeInsets.zero,

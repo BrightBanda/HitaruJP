@@ -138,6 +138,7 @@ class OnboardingViewModel extends Notifier<OnboardingDraft> {
   void toggleReason(LearningReason reason) {
     final next = {...state.reasons};
     final added = !next.remove(reason);
+    if (added && next.length >= maxPreferenceChoices) return;
     if (added) next.add(reason);
     state = state.copyWith(
       reasons: next,
@@ -161,6 +162,7 @@ class OnboardingViewModel extends Notifier<OnboardingDraft> {
   void toggleInterest(ContentInterest interest) {
     final next = {...state.interests};
     final added = !next.remove(interest);
+    if (added && next.length >= maxPreferenceChoices) return;
     if (added) next.add(interest);
     state = state.copyWith(
       interests: next,

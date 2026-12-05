@@ -210,7 +210,7 @@ class _SentenceSaveSheetState extends ConsumerState<SentenceSaveSheet> {
               FilledButton.icon(
                 style: accentButtonStyle(AppColors.primaryMain),
                 onPressed: _submit,
-                icon: const Icon(Icons.bookmark_add),
+                icon: const Icon(Icons.add_card_outlined),
                 label: const Text('Save sentence'),
               ),
             ],

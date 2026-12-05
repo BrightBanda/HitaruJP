@@ -47,6 +47,9 @@ enum JlptLevel {
 }
 
 /// Why someone is learning Japanese.
+/// The most learning reasons, and the most interests, a learner can pick.
+const maxPreferenceChoices = 3;
+
 enum LearningReason {
   travel('travel', 'Travel'),
   animeManga('anime_manga', 'Anime & Manga'),

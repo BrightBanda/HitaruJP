@@ -637,7 +637,7 @@ class _DialogueLineCard extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Mine sentence',
-                icon: const Icon(Icons.bookmark_add_outlined),
+                icon: const Icon(Icons.add_card_outlined),
                 color: color,
                 onPressed: onMine,
               ),

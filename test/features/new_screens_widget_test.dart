@@ -611,7 +611,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The second transcript line, so the saved context spans both neighbours.
-      await tester.tap(find.byIcon(Icons.bookmark_add_outlined).at(1));
+      await tester.tap(find.byIcon(Icons.add_card_outlined).at(1));
       await tester.pumpAndSettle();
 
       expect(find.text('Mine sentence'), findsOneWidget);
@@ -674,7 +674,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No transcript available'), findsOneWidget);
-      expect(find.byIcon(Icons.bookmark_add_outlined), findsNothing);
+      expect(find.byIcon(Icons.add_card_outlined), findsNothing);
     });
   });
 

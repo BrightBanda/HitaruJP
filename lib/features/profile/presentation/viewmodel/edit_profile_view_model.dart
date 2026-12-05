@@ -68,13 +68,19 @@ class EditProfileViewModel extends Notifier<EditProfileState> {
 
   void toggleReason(LearningReason reason) {
     final reasons = [...state.draft.learningReasons];
-    if (!reasons.remove(reason)) reasons.add(reason);
+    if (!reasons.remove(reason)) {
+      if (reasons.length >= maxPreferenceChoices) return;
+      reasons.add(reason);
+    }
     _edit(state.draft.copyWith(learningReasons: reasons));
   }
 
   void toggleInterest(ContentInterest interest) {
     final interests = [...state.draft.interests];
-    if (!interests.remove(interest)) interests.add(interest);
+    if (!interests.remove(interest)) {
+      if (interests.length >= maxPreferenceChoices) return;
+      interests.add(interest);
+    }
     _edit(state.draft.copyWith(interests: interests));
   }
 

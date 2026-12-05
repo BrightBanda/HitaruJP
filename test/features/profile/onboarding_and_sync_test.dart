@@ -55,6 +55,26 @@ void main() {
   group('onboarding', () {
     setUp(() => session = FakeAuthSession(uid: 'u1', name: null));
 
+    test('at most three reasons and three interests', () async {
+      final c = container();
+      await settle();
+      final vm = c.read(onboardingViewModelProvider.notifier);
+      OnboardingDraft draft() => c.read(onboardingViewModelProvider);
+
+      for (final reason in LearningReason.values.take(4)) {
+        vm.toggleReason(reason);
+      }
+      expect(draft().reasons, LearningReason.values.take(3).toSet());
+      vm.toggleReason(LearningReason.values.first);
+      vm.toggleReason(LearningReason.values[3]);
+      expect(draft().reasons, contains(LearningReason.values[3]));
+
+      for (final interest in ContentInterest.values.take(5)) {
+        vm.toggleInterest(interest);
+      }
+      expect(draft().interests, hasLength(maxPreferenceChoices));
+    });
+
     test('each step needs an answer before moving on', () async {
       final c = container();
       await settle();

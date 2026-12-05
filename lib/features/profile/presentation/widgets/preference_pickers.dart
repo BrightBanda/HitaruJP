@@ -145,6 +145,73 @@ class _TwoColumns extends StatelessWidget {
   }
 }
 
+typedef _Choice = ({
+  bool selected,
+  Widget Function(VoidCallback onTap) build,
+  VoidCallback toggle,
+});
+
+/// A grid of tiles where at most [maxPreferenceChoices] can be on. Once full,
+/// the other tiles dim and tapping one explains the limit.
+class _LimitedChoices extends StatelessWidget {
+  final int chosen;
+  final String what;
+  final List<_Choice> tiles;
+
+  const _LimitedChoices({
+    required this.chosen,
+    required this.what,
+    required this.tiles,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final full = chosen >= maxPreferenceChoices;
+    void explain() {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'You can pick up to $maxPreferenceChoices $what. '
+              'Unselect one to choose another.',
+            ),
+          ),
+        );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'Pick up to $maxPreferenceChoices · '
+            '${chosen.clamp(0, 99)} of $maxPreferenceChoices chosen',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: full
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
+              fontWeight: full ? FontWeight.w600 : null,
+            ),
+          ),
+        ),
+        _TwoColumns(
+          children: [
+            for (final tile in tiles)
+              if (full && !tile.selected)
+                Opacity(opacity: 0.45, child: tile.build(explain))
+              else
+                tile.build(tile.toggle),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class ReasonPicker extends StatelessWidget {
   final Set<LearningReason> selected;
   final ValueChanged<LearningReason> onToggle;
@@ -157,15 +224,21 @@ class ReasonPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _TwoColumns(
-      children: [
+    return _LimitedChoices(
+      chosen: selected.length,
+      what: 'reasons',
+      tiles: [
         for (final reason in LearningReason.values)
-          SelectableTile(
-            icon: reason.icon,
-            label: reason.label,
-            iconColor: reason.color,
+          (
             selected: selected.contains(reason),
-            onTap: () => onToggle(reason),
+            build: (VoidCallback onTap) => SelectableTile(
+              icon: reason.icon,
+              label: reason.label,
+              iconColor: reason.color,
+              selected: selected.contains(reason),
+              onTap: onTap,
+            ),
+            toggle: () => onToggle(reason),
           ),
       ],
     );
@@ -184,15 +257,21 @@ class InterestPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _TwoColumns(
-      children: [
+    return _LimitedChoices(
+      chosen: selected.length,
+      what: 'interests',
+      tiles: [
         for (final interest in ContentInterest.values)
-          SelectableTile(
-            icon: interest.icon,
-            label: interest.label,
-            iconColor: interest.color,
+          (
             selected: selected.contains(interest),
-            onTap: () => onToggle(interest),
+            build: (VoidCallback onTap) => SelectableTile(
+              icon: interest.icon,
+              label: interest.label,
+              iconColor: interest.color,
+              selected: selected.contains(interest),
+              onTap: onTap,
+            ),
+            toggle: () => onToggle(interest),
           ),
       ],
     );
