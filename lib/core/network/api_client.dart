@@ -30,6 +30,12 @@ class ApiException implements Exception {
   String toString() => 'ApiException(${error.type}: ${error.message})';
 }
 
+/// The server's error code for an account an admin suspended.
+const accountSuspendedCode = 'account_suspended';
+const accountSuspendedMessage =
+    'This account is suspended. Contact support if you think this is a '
+    'mistake.';
+
 /// JSON over HTTP to the ingrain API, signed with the learner's Firebase ID token.
 ///
 /// Repositories build on this instead of talking to `http` directly, so timeouts,
@@ -107,7 +113,12 @@ class ApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final detail = _detailOf(response);
       throw ApiException(
-        _errorFor(response.statusCode),
+        detail['code'] == accountSuspendedCode
+            ? const AppError(
+                type: AppErrorType.auth,
+                message: accountSuspendedMessage,
+              )
+            : _errorFor(response.statusCode),
         status: response.statusCode,
         code: detail['code'] as String?,
         detail: detail,
@@ -125,6 +136,10 @@ class ApiClient {
       );
     }
   }
+
+  /// [_detailOf] for repositories that call `http` themselves.
+  static Map<String, dynamic> detailOf(http.Response response) =>
+      _detailOf(response);
 
   /// The `detail` object of a FastAPI error body, or empty.
   static Map<String, dynamic> _detailOf(http.Response response) {

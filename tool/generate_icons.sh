@@ -34,8 +34,10 @@ tile() { # size out
   local r=$(( $1 * 22 / 100 ))
   magick -size "$1x$1" xc:none -fill white \
     -draw "roundrectangle 0,0,$(( $1 - 1 )),$(( $1 - 1 )),$r,$r" "$TMP/bg.png"
-  magick "$TMP/bg.png" \( "$TMP/art.png" -resize "$(( $1 * 82 / 100 ))x" \) \
-    -gravity center -composite "$2"
+  # A white canvas reads as greyscale; force colour, or the icon is saved grey.
+  magick "$TMP/bg.png" -colorspace sRGB -type TrueColorAlpha \
+    \( "$TMP/art.png" -resize "$(( $1 * 82 / 100 ))x" \) \
+    -gravity center -composite "PNG32:$2"
 }
 
 # Android: adaptive icon layers (108dp canvas; the art sits inside the safe

@@ -43,6 +43,7 @@ class RemoteSocialRepository implements SocialRepository {
             'tomorrow!',
       'empty_share' => 'There is nothing to share yet.',
       'terms_not_accepted' => 'Accept the terms to use friends.',
+      accountSuspendedCode => accountSuspendedMessage,
       _ when error.status == 422 =>
         'Usernames are 3 to 20 lowercase letters, numbers or _.',
       _ => error.error.message ?? 'Something went wrong. Try again.',

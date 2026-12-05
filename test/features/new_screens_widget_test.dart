@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ingrain/features/dialogue/data/reading_bookmark_repository.dart';
 import 'package:ingrain/core/utils/clock.dart';
 import 'package:ingrain/features/content/domain/content_item.dart';
 import 'package:ingrain/features/content/domain/transcript_sentence.dart';
@@ -916,6 +917,74 @@ void main() {
       const DialogueReaderView(dialogueId: 'dialogue-1'),
       dialogueRepository: InMemoryDialogueRepository(sampleDialogue),
     );
+
+    final book = Dialogue(
+      id: 'book-1',
+      title: 'Snow Country',
+      level: 'N3',
+      kind: DialogueKind.book,
+      book: const BookInfo(author: 'Someone'),
+      lines: [
+        for (var i = 0; i < 40; i++)
+          DialogueLine(
+            index: i,
+            tokens: [DialogueToken(surface: '段落$i', reading: 'だんらく')],
+          ),
+      ],
+    );
+
+    Future<ProviderContainer> pumpBook(WidgetTester tester) => pumpScreen(
+      tester,
+      const DialogueReaderView(dialogueId: 'book-1'),
+      dialogueRepository: InMemoryDialogueRepository(book),
+    );
+
+    testWidgets('a book can be bookmarked where the reader is', (tester) async {
+      final container = await pumpBook(tester);
+
+      await tester.tap(find.byTooltip('Bookmark this page'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Bookmarked paragraph 1'), findsOneWidget);
+      final saved = await tester.runAsync(
+        () => container.read(readingBookmarkRepositoryProvider).get('book-1'),
+      );
+      expect(saved, 0);
+      expect(find.byTooltip('Your bookmark (paragraph 1)'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('reopening a book offers to continue from the bookmark', (
+      tester,
+    ) async {
+      final container = await pumpBook(tester);
+      await tester.runAsync(
+        () =>
+            container.read(readingBookmarkRepositoryProvider).set('book-1', 30),
+      );
+      container.invalidate(readingBookmarkProvider('book-1'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.text('段落30'), findsNothing, reason: 'far below at first');
+      await tester.tap(find.text('Continue reading · paragraph 31'));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('段落30'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Icon && w.semanticLabel == 'Your bookmark',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Continue reading'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('romaji is hidden by default and can be toggled on', (
       tester,

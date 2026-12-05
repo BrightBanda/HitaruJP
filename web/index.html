@@ -31,8 +31,93 @@
 
   <title>HitaruJP</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* Shown until the app paints its first frame (see the script below). */
+    :root {
+      --splash-bg: #f1f6fe;
+      --splash-text: #12305e;
+      --splash-muted: #5b6b85;
+      --splash-track: rgba(47, 111, 237, 0.18);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --splash-bg: #0d1015;
+        --splash-text: #e3e8f0;
+        --splash-muted: #9aa6b8;
+        --splash-track: rgba(157, 184, 240, 0.2);
+      }
+    }
+    html, body { margin: 0; height: 100%; background: var(--splash-bg); }
+    #splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background: var(--splash-bg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--splash-text);
+      z-index: 9999;
+      transition: opacity 280ms ease-out;
+    }
+    #splash.done { opacity: 0; pointer-events: none; }
+    #splash img {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      box-shadow: 0 8px 24px rgba(47, 111, 237, 0.25);
+    }
+    #splash .title { font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
+    #splash .bar {
+      width: 140px;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--splash-track);
+      overflow: hidden;
+    }
+    #splash .bar::after {
+      content: "";
+      display: block;
+      width: 40%;
+      height: 100%;
+      border-radius: 2px;
+      background: #2f6fed;
+      animation: splash-slide 1.1s ease-in-out infinite;
+    }
+    #splash .note { font-size: 13px; color: var(--splash-muted); min-height: 1em; }
+    @keyframes splash-slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(250%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #splash .bar::after { animation: none; width: 100%; opacity: 0.6; }
+    }
+  </style>
 </head>
 <body>
+  <div id="splash" role="status" aria-live="polite">
+    <img src="icons/Icon-192.png" alt="">
+    <div class="title">HitaruJP</div>
+    <div class="bar" aria-hidden="true"></div>
+    <div class="note" id="splash-note">Getting your Japanese ready…</div>
+  </div>
+  <script>
+    // Fades the splash out as soon as Flutter has drawn the app.
+    (function () {
+      var splash = document.getElementById("splash");
+      var note = document.getElementById("splash-note");
+      var slow = setTimeout(function () {
+        note.textContent = "Still loading. A slow connection can take a little longer.";
+      }, 10000);
+      window.addEventListener("flutter-first-frame", function () {
+        clearTimeout(slow);
+        splash.classList.add("done");
+        setTimeout(function () { splash.remove(); }, 320);
+      });
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

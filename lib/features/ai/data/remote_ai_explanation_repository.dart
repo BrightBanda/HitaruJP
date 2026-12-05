@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ingrain/core/config/api_config.dart';
 import 'package:ingrain/core/error/app_error.dart';
+import 'package:ingrain/core/network/api_client.dart';
 import 'package:ingrain/features/ai/domain/ai_explanation.dart';
 
 /// Asks the ingrain API's `POST /ai/explain`. The AI provider key lives on the
@@ -90,6 +91,11 @@ class RemoteAiExplanationRepository implements AiExplanationRepository {
               : "You've used today's $count free AI explanations. "
                     'Premium gives you 20 a day, or come back tomorrow.',
         ),
+      );
+    }
+    if (ApiClient.detailOf(response)['code'] == accountSuspendedCode) {
+      return const AiExplanationException(
+        AppError(type: AppErrorType.auth, message: accountSuspendedMessage),
       );
     }
     final (type, message) = switch (response.statusCode) {

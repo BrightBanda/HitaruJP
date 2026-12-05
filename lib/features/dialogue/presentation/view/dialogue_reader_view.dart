@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ingrain/app/theme/app_colors.dart';
 import 'package:ingrain/features/content/domain/content_item.dart';
+import 'package:ingrain/features/dialogue/data/reading_bookmark_repository.dart';
 import 'package:ingrain/features/dialogue/domain/dialogue.dart';
 import 'package:ingrain/features/dialogue/presentation/viewmodel/dialogue_providers.dart';
 import 'package:ingrain/features/dialogue/presentation/widgets/dialogue_token_row.dart';
@@ -34,7 +36,160 @@ class _DialogueReaderViewState extends ConsumerState<DialogueReaderView> {
   bool _showFurigana = false;
   bool _showTranslation = false;
 
+  final ScrollController _scroll = ScrollController();
+  final Map<int, GlobalKey> _paragraphKeys = {};
+
+  /// The "Continue reading" button was used or closed this visit.
+  bool _continueDismissed = false;
+
   String get dialogueId => widget.dialogueId;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyFor(int index) =>
+      _paragraphKeys.putIfAbsent(index, GlobalKey.new);
+
+  /// The paragraph at the top of the screen: what "here" means for a
+  /// bookmark.
+  int _currentParagraph() {
+    if (!_scroll.hasClients) return 0;
+    // Below the pinned reading options bar.
+    final top = _scroll.position.pixels + _ReaderOptionsBar.barHeight;
+    var current = 0;
+    double? best;
+    for (final MapEntry(key: index, value: key) in _paragraphKeys.entries) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final offset = RenderAbstractViewport.of(box)
+          .getOffsetToReveal(box, 0)
+          .offset;
+      // The last paragraph starting at or above the top edge, or the first
+      // one below it when the screen starts mid-paragraph.
+      final bottom = offset + box.size.height;
+      if (bottom > top && (best == null || offset < best)) {
+        best = offset;
+        current = index;
+      }
+    }
+    return current;
+  }
+
+  /// Scrolls to paragraph [index]. Paragraphs far away are not built yet, so
+  /// jump to where it should be from the heights of those that are, and
+  /// repeat a frame later until it can be shown exactly.
+  void _goTo(int index, {int attemptsLeft = 8}) {
+    if (!mounted || !_scroll.hasClients) return;
+    final built = _paragraphKeys[index]?.currentContext;
+    if (built != null) {
+      Scrollable.ensureVisible(
+        built,
+        alignment: 0.08,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    if (attemptsLeft == 0) return;
+    int? nearest;
+    double? nearestOffset;
+    var heights = 0.0;
+    var count = 0;
+    for (final MapEntry(key: i, value: key) in _paragraphKeys.entries) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final offset = RenderAbstractViewport.of(box)
+          .getOffsetToReveal(box, 0)
+          .offset;
+      heights += box.size.height + 6;
+      count++;
+      if (nearestOffset == null ||
+          (i - index).abs() < (nearest! - index).abs()) {
+        nearest = i;
+        nearestOffset = offset;
+      }
+    }
+    final average = count == 0 ? 80.0 : heights / count;
+    final double target = nearest == null
+        ? index * average
+        : nearestOffset! + (index - nearest) * average;
+    _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _goTo(index, attemptsLeft: attemptsLeft - 1),
+    );
+  }
+
+  Future<void> _saveBookmark(int paragraph) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final container = ref.container;
+    await container
+        .read(readingBookmarkRepositoryProvider)
+        .set(dialogueId, paragraph);
+    container.invalidate(readingBookmarkProvider(dialogueId));
+    if (!mounted) return;
+    setState(() => _continueDismissed = true);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Bookmarked paragraph ${paragraph + 1}. Open the bookmark to come '
+          'back here.',
+        ),
+      ),
+    );
+  }
+
+  /// No bookmark yet: bookmark the paragraph on screen. Otherwise offer to
+  /// go to it, move it here, or remove it.
+  Future<void> _onBookmark(int? bookmark) async {
+    final here = _currentParagraph();
+    if (bookmark == null) return _saveBookmark(here);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.bookmark),
+              title: const Text('Go to bookmark'),
+              subtitle: Text('Paragraph ${bookmark + 1}'),
+              onTap: () => Navigator.of(sheetContext).pop('go'),
+            ),
+            if (here != bookmark)
+              ListTile(
+                leading: const Icon(Icons.bookmark_add_outlined),
+                title: const Text('Move bookmark here'),
+                subtitle: Text('Paragraph ${here + 1}'),
+                onTap: () => Navigator.of(sheetContext).pop('move'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.bookmark_remove_outlined),
+              title: const Text('Remove bookmark'),
+              onTap: () => Navigator.of(sheetContext).pop('remove'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'go':
+        setState(() => _continueDismissed = true);
+        _goTo(bookmark);
+      case 'move':
+        await _saveBookmark(here);
+      case 'remove':
+        final container = ref.container;
+        await container
+            .read(readingBookmarkRepositoryProvider)
+            .remove(dialogueId);
+        container.invalidate(readingBookmarkProvider(dialogueId));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +200,10 @@ class _DialogueReaderViewState extends ConsumerState<DialogueReaderView> {
     final dictionary = ref.watch(dictionaryProvider).value;
     final showRomaji = settings?.showRomaji ?? false;
     final isCached = ref.read(dialogueRepositoryProvider).isShowingCachedCopy;
+    final isBook = dialogueAsync.asData?.value.kind == DialogueKind.book;
+    final bookmark = isBook
+        ? ref.watch(readingBookmarkProvider(dialogueId)).value
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -52,6 +211,17 @@ class _DialogueReaderViewState extends ConsumerState<DialogueReaderView> {
             ? const Text('Dialogue')
             : Text(dialogueAsync.asData!.value.title),
         actions: [
+          if (isBook)
+            IconButton(
+              tooltip: bookmark == null
+                  ? 'Bookmark this page'
+                  : 'Your bookmark (paragraph ${bookmark + 1})',
+              icon: Icon(
+                bookmark == null ? Icons.bookmark_border : Icons.bookmark,
+                color: bookmark == null ? null : AppColors.primaryMain,
+              ),
+              onPressed: () => _onBookmark(bookmark),
+            ),
           if (dialogueAsync.asData?.value.source.url != null)
             IconButton(
               tooltip: 'Open source',
@@ -88,91 +258,120 @@ class _DialogueReaderViewState extends ConsumerState<DialogueReaderView> {
             children: [
               if (isCached) const _CachedDialogueNotice(),
               Expanded(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      sliver: SliverToBoxAdapter(
-                        child: dialogue.kind == DialogueKind.book
-                            ? _BookHeader(
-                                dialogue: dialogue,
-                                onOpenSource: dialogue.source.url == null
-                                    ? null
-                                    : () => _openSource(
-                                        context,
-                                        dialogue.source.url!,
-                                      ),
-                              )
-                            : _DialogueHeader(dialogue: dialogue),
-                      ),
-                    ),
-                    // Stays under the app bar while the lines scroll past.
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _ReaderOptionsBar(
-                        showRomaji: showRomaji,
-                        showFurigana: _showFurigana,
-                        showTranslation: _showTranslation,
-                        hasTranslation: dialogue.lines.any(
-                          (l) => l.translation != null,
+                child: Stack(
+                  children: [
+                    CustomScrollView(
+                      controller: _scroll,
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                          sliver: SliverToBoxAdapter(
+                            child: dialogue.kind == DialogueKind.book
+                                ? _BookHeader(
+                                    dialogue: dialogue,
+                                    onOpenSource: dialogue.source.url == null
+                                        ? null
+                                        : () => _openSource(
+                                            context,
+                                            dialogue.source.url!,
+                                          ),
+                                  )
+                                : _DialogueHeader(dialogue: dialogue),
+                          ),
                         ),
-                        onFurigana: () =>
-                            setState(() => _showFurigana = !_showFurigana),
-                        onRomaji: () => ref
-                            .read(settingsViewModelProvider.notifier)
-                            .setShowRomaji(!showRomaji),
-                        onTranslation: () => setState(
-                          () => _showTranslation = !_showTranslation,
-                        ),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                      sliver: SliverList.separated(
-                        itemCount: dialogue.lines.length,
-                        separatorBuilder: (_, _) => SizedBox(
-                          height: dialogue.kind == DialogueKind.book ? 6 : 12,
-                        ),
-                        itemBuilder: (context, index) {
-                          final line = dialogue.lines[index];
-                          if (dialogue.kind == DialogueKind.book) {
-                            return _BookParagraph(
-                              line: line,
-                              showRomaji: showRomaji,
-                              showFurigana: _showFurigana,
-                              showTranslation: _showTranslation,
-                              dictionary: dictionary,
-                              onTokenTap: (token) => _openLookup(
-                                context,
-                                ref,
-                                dialogue,
-                                line,
-                                token,
-                              ),
-                              onMine: () =>
-                                  _mineLine(context, ref, dialogue, line),
-                            );
-                          }
-                          return _DialogueLineCard(
-                            dialogue: dialogue,
-                            line: line,
+                        // Stays under the app bar while the lines scroll past.
+                        SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _ReaderOptionsBar(
                             showRomaji: showRomaji,
                             showFurigana: _showFurigana,
                             showTranslation: _showTranslation,
-                            dictionary: dictionary,
-                            onTokenTap: (token) => _openLookup(
-                              context,
-                              ref,
-                              dialogue,
-                              line,
-                              token,
+                            hasTranslation: dialogue.lines.any(
+                              (l) => l.translation != null,
                             ),
-                            onMine: () =>
-                                _mineLine(context, ref, dialogue, line),
-                          );
-                        },
-                      ),
+                            onFurigana: () =>
+                                setState(() => _showFurigana = !_showFurigana),
+                            onRomaji: () => ref
+                                .read(settingsViewModelProvider.notifier)
+                                .setShowRomaji(!showRomaji),
+                            onTranslation: () => setState(
+                              () => _showTranslation = !_showTranslation,
+                            ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                          sliver: SliverList.separated(
+                            itemCount: dialogue.lines.length,
+                            separatorBuilder: (_, _) => SizedBox(
+                              height: dialogue.kind == DialogueKind.book
+                                  ? 6
+                                  : 12,
+                            ),
+                            itemBuilder: (context, index) {
+                              final line = dialogue.lines[index];
+                              if (dialogue.kind == DialogueKind.book) {
+                                return _BookParagraph(
+                                  key: _keyFor(index),
+                                  bookmarked: index == bookmark,
+                                  line: line,
+                                  showRomaji: showRomaji,
+                                  showFurigana: _showFurigana,
+                                  showTranslation: _showTranslation,
+                                  dictionary: dictionary,
+                                  onTokenTap: (token) => _openLookup(
+                                    context,
+                                    ref,
+                                    dialogue,
+                                    line,
+                                    token,
+                                  ),
+                                  onMine: () =>
+                                      _mineLine(context, ref, dialogue, line),
+                                );
+                              }
+                              return _DialogueLineCard(
+                                dialogue: dialogue,
+                                line: line,
+                                showRomaji: showRomaji,
+                                showFurigana: _showFurigana,
+                                showTranslation: _showTranslation,
+                                dictionary: dictionary,
+                                onTokenTap: (token) => _openLookup(
+                                  context,
+                                  ref,
+                                  dialogue,
+                                  line,
+                                  token,
+                                ),
+                                onMine: () =>
+                                    _mineLine(context, ref, dialogue, line),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
+                    if (isBook &&
+                        bookmark != null &&
+                        bookmark > 0 &&
+                        !_continueDismissed)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 16,
+                        child: Center(
+                          child: _ContinueReading(
+                            paragraph: bookmark,
+                            onContinue: () {
+                              setState(() => _continueDismissed = true);
+                              _goTo(bookmark);
+                            },
+                            onDismiss: () =>
+                                setState(() => _continueDismissed = true),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -505,6 +704,9 @@ class _ReaderOptionsBar extends SliverPersistentHeaderDelegate {
 
   static const _height = 52.0;
 
+  /// How much of the screen top the bar covers once pinned.
+  static const barHeight = _height;
+
   @override
   double get minExtent => _height;
 
@@ -665,7 +867,8 @@ class _BookHeader extends StatelessWidget {
             ],
             const SizedBox(height: 4),
             Text(
-              'Tap a word to look it up. Bookmark a paragraph to review it later.',
+              'Tap a word to look it up, or save a paragraph to your '
+              'flashcards. The bookmark at the top keeps your place.',
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -685,7 +888,12 @@ class _BookParagraph extends StatelessWidget {
   final ValueChanged<DialogueToken> onTokenTap;
   final VoidCallback onMine;
 
+  /// Where the learner's reading bookmark is.
+  final bool bookmarked;
+
   const _BookParagraph({
+    super.key,
+    this.bookmarked = false,
     required this.line,
     required this.showRomaji,
     required this.showFurigana,
@@ -698,11 +906,30 @@ class _BookParagraph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    return Container(
+      padding: EdgeInsets.fromLTRB(bookmarked ? 8 : 0, 4, 0, 4),
+      decoration: bookmarked
+          ? BoxDecoration(
+              color: AppColors.primaryMain.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(10),
+              border: const Border(
+                left: BorderSide(color: AppColors.primaryMain, width: 3),
+              ),
+            )
+          : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (bookmarked)
+            const Padding(
+              padding: EdgeInsets.only(right: 6, top: 2),
+              child: Icon(
+                Icons.bookmark,
+                size: 18,
+                color: AppColors.primaryMain,
+                semanticLabel: 'Your bookmark',
+              ),
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -738,12 +965,53 @@ class _BookParagraph extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'Mine sentence',
-            icon: const Icon(Icons.bookmark_add_outlined),
+            tooltip: 'Save to flashcards',
+            icon: const Icon(Icons.add_card_outlined),
             color: AppColors.book,
             onPressed: onMine,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Continue reading": back to the bookmark when a book is opened again.
+class _ContinueReading extends StatelessWidget {
+  final int paragraph;
+  final VoidCallback onContinue;
+  final VoidCallback onDismiss;
+
+  const _ContinueReading({
+    required this.paragraph,
+    required this.onContinue,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primaryMain,
+      elevation: 4,
+      borderRadius: BorderRadius.circular(28),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton.icon(
+              onPressed: onContinue,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              icon: const Icon(Icons.bookmark),
+              label: Text('Continue reading · paragraph ${paragraph + 1}'),
+            ),
+            IconButton(
+              tooltip: 'Start from the top',
+              onPressed: onDismiss,
+              icon: const Icon(Icons.close, color: Colors.white, size: 18),
+            ),
+          ],
+        ),
       ),
     );
   }

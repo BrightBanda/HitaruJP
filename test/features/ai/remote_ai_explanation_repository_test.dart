@@ -136,6 +136,16 @@ void main() {
         'The AI is busy. Try again shortly.',
       );
     });
+
+    test('a suspended account is told so, not asked to sign in again', () {
+      final body = jsonEncode({
+        'detail': {'code': 'account_suspended', 'message': 'suspended'},
+      });
+      expect(
+        messageFor(http.Response(body, 403)),
+        contains('This account is suspended'),
+      );
+    });
   });
 
   test('a silent server times out as a network error', () async {
